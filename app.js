@@ -785,19 +785,67 @@ $("logout-button").addEventListener("click", logout);
 function logout() {
   localStorage.removeItem("kotost_access_token");
   localStorage.removeItem("kotost_refresh_token");
+  localStorage.removeItem("kotost_username");
   location.reload();
 }
 
-$("login-button").addEventListener("click", async () => {
-  const token = $("login-token").value.trim();
+// Вход через Kotost Account
+const KOTOST_AUTH_URL =
+  `${SUPABASE_URL}/functions/v1/kotost-auth`;
 
-  if (!token) {
-    notify("Введи токен доступа");
+$("login-button").addEventListener("click", async () => {
+  const username = $("login-username").value.trim();
+  const password = $("login-password").value;
+
+  if (!username || !password) {
+    notify("Введи логин и пароль");
     return;
   }
 
-  localStorage.setItem("kotost_access_token", token);
-  location.reload();
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+    notify("Логин должен содержать 3–20 символов: латинские буквы, цифры или _");
+    return;
+  }
+
+  if (password.length < 8 || password.length > 128) {
+    notify("Пароль должен содержать от 8 до 128 символов");
+    return;
+  }
+
+  const button = $("login-button");
+  button.disabled = true;
+
+  try {
+    const response = await fetch(KOTOST_AUTH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_PUBLIC_KEY
+      },
+      body: JSON.stringify({
+        action: "login",
+        username,
+        password
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.access_token || !result.refresh_token) {
+      throw new Error(result.error || "Не удалось войти в Kotost Account");
+    }
+
+    localStorage.setItem("kotost_access_token", result.access_token);
+    localStorage.setItem("kotost_refresh_token", result.refresh_token);
+    localStorage.setItem("kotost_username", result.user?.username || username);
+
+    await initialize();
+  } catch (error) {
+    console.error("Kotost Account login error:", error);
+    notify("Ошибка входа: " + error.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 initialize();
