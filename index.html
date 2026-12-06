@@ -1,0 +1,198 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#7655c9">
+  <title>Mello — Мессенджер</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="logo">mello<span>.</span></div>
+      <h1 id="authTitle">Добро пожаловать!</h1>
+      <p class="muted" id="authDescription">
+        Войди в свой аккаунт Мелло
+      </p>
+
+      <div id="phoneStep">
+        <label for="phone">Номер телефона</label>
+        <input id="phone" type="tel" placeholder="+7 900 000-00-00">
+        <button id="sendCode" class="primary-button">Продолжить</button>
+      </div>
+
+      <div id="codeStep" hidden>
+        <label for="code">Код подтверждения</label>
+        <input id="code" type="text" inputmode="numeric"
+          maxlength="8" placeholder="Введите любой код">
+        <button id="loginButton" class="primary-button">Войти</button>
+        <button id="backButton" class="text-button">Назад</button>
+      </div>
+
+      <p class="test-note">
+        Тестовая версия. Номер и код пока не проверяются.
+      </p>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="logo">mello<span>.</span></div>
+      <button id="newChatButton" class="icon-button" title="Новый чат">＋</button>
+    </header>
+
+    <main>
+      <section id="chatsPage" class="page active">
+        <h1>Чаты</h1>
+
+        <div class="search-box">
+          <input id="chatSearch" type="search" placeholder="Поиск чатов">
+        </div>
+
+        <div class="filters">
+          <button class="filter active" data-filter="all">Все</button>
+          <button class="filter" data-filter="private">Личные</button>
+          <button class="filter" data-filter="group">Группы</button>
+          <button class="filter" data-filter="channel">Каналы</button>
+        </div>
+
+        <div id="chatList" class="chat-list">
+          <div class="empty-state">
+            <div class="empty-icon">💬</div>
+            <h2>Пока нет чатов</h2>
+            <p>Здесь появятся твои переписки</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="contactsPage" class="page">
+        <h1>Контакты</h1>
+        <div class="search-box">
+          <input id="contactSearch" type="search"
+            placeholder="Поиск по имени или номеру">
+        </div>
+        <div id="contactList" class="contact-list">
+          <div class="empty-state">
+            <div class="empty-icon">👥</div>
+            <h2>Контактов пока нет</h2>
+            <p>Здесь будут твои контакты</p>
+          </div>
+        </div>
+        <button id="addContactButton" class="primary-button">
+          Добавить контакт
+        </button>
+      </section>
+
+      <section id="settingsPage" class="page">
+        <h1>Настройки</h1>
+
+        <div class="settings-card">
+          <h2>Аккаунт</h2>
+          <div class="setting-row">
+            <span>Номер телефона</span>
+            <span id="settingsPhone" class="muted"></span>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2>Подарки</h2>
+          <p class="muted">Управление виртуальными подарками</p>
+          <button id="giftsButton" class="secondary-button">
+            Открыть подарки
+          </button>
+        </div>
+
+        <div class="settings-card">
+          <h2>Приложение</h2>
+          <div class="setting-row">
+            <span>Версия</span>
+            <span class="muted">Mello 1.0</span>
+          </div>
+        </div>
+
+        <button id="logoutButton" class="danger-button">
+          Выйти из аккаунта
+        </button>
+      </section>
+
+      <section id="profilePage" class="page">
+        <h1>Профиль</h1>
+
+        <div class="profile-card">
+          <label for="avatarInput" class="avatar-editor">
+            <img id="profileAvatar" src="" alt="Аватар">
+            <span>Изменить фото</span>
+          </label>
+          <input id="avatarInput" type="file" accept="image/*" hidden>
+
+          <label for="profileName">Имя</label>
+          <input id="profileName" type="text" maxlength="40"
+            placeholder="Твоё имя">
+
+          <label for="profileUsername">Имя пользователя</label>
+          <input id="profileUsername" type="text" maxlength="24"
+            placeholder="username">
+
+          <label for="profileBio">О себе</label>
+          <textarea id="profileBio" maxlength="160"
+            placeholder="Расскажи о себе"></textarea>
+
+          <button id="saveProfile" class="primary-button">
+            Сохранить изменения
+          </button>
+        </div>
+      </section>
+
+      <section id="chatRoomPage" class="page">
+        <div class="room-header">
+          <button id="backToChats" class="icon-button">←</button>
+          <div>
+            <h2 id="roomTitle">Чат</h2>
+            <p class="muted">Локальный режим</p>
+          </div>
+        </div>
+        <div id="messages" class="messages"></div>
+        <form id="messageForm" class="message-form">
+          <input id="messageInput" placeholder="Сообщение..."
+            autocomplete="off">
+          <button type="submit" class="send-button">➤</button>
+        </form>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-button active" data-page="chatsPage">
+        <span>◉</span>
+        <small>Чаты</small>
+      </button>
+      <button class="nav-button" data-page="contactsPage">
+        <span>♧</span>
+        <small>Контакты</small>
+      </button>
+      <button class="nav-button" data-page="settingsPage">
+        <span>⚙</span>
+        <small>Настройки</small>
+      </button>
+      <button class="nav-button profile-nav" data-page="profilePage">
+        <img id="navAvatar" src="" alt="">
+        <small>Профиль</small>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <button id="closeModal" class="modal-close">×</button>
+      <h2 id="modalTitle">Добавить</h2>
+      <div id="modalContent"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
