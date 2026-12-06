@@ -1,4 +1,3 @@
-
 const SUPABASE_URL = "https://mrxxueoqdrqtbslrsbjw.supabase.co";
 const SUPABASE_PUBLIC_KEY = "sb_publishable_1ECYtGs_MCGe4IirZqjgEQ_1Zpdg76P";
 const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/swift-api`;
@@ -52,7 +51,7 @@ document.addEventListener("click", event => {
 });
 
 function getAccessToken() {
-  return localStorage.getItem("kotost_access_token");
+  return localStorage.getItem("mello_access_token");
 }
 
 async function api(action, data = {}) {
@@ -87,7 +86,7 @@ async function initialize() {
   }
 
   try {
-    const refreshToken = localStorage.getItem("kotost_refresh_token");
+    const refreshToken = localStorage.getItem("mello_refresh_token");
 
     if (refreshToken) {
       const { error } = await db.auth.setSession({
@@ -783,69 +782,62 @@ $("avatar-input").addEventListener("change", event => {
 $("logout-button").addEventListener("click", logout);
 
 function logout() {
-  localStorage.removeItem("kotost_access_token");
-  localStorage.removeItem("kotost_refresh_token");
-  localStorage.removeItem("kotost_username");
-  location.reload();
+  localStorage.removeItem("mello_access_token");
+  localStorage.removeItem("mello_refresh_token");
+  localStorage.removeItem("mello_demo_phone");
+  db.auth.signOut().finally(() => location.reload());
 }
 
-// Вход через Kotost Account
-const KOTOST_AUTH_URL =
-  `${SUPABASE_URL}/functions/v1/kotost-auth`;
+// ТЕСТОВЫЙ ВХОД: любой номер + любой непустой код.
+// Для работы с Supabase используется анонимная учётная запись.
+// Это демонстрационный режим, а не подтверждение номера телефона.
+const demoLoginButton = $("demo-login-button");
 
-$("login-button").addEventListener("click", async () => {
-  const username = $("login-username").value.trim();
-  const password = $("login-password").value;
+if (demoLoginButton) {
+  demoLoginButton.addEventListener("click", async () => {
+    const phone = $("login-phone").value.trim();
+    const code = $("login-code").value.trim();
 
-  if (!username || !password) {
-    notify("Введи логин и пароль");
-    return;
-  }
-
-  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
-    notify("Логин должен содержать 3–20 символов: латинские буквы, цифры или _");
-    return;
-  }
-
-  if (password.length < 8 || password.length > 128) {
-    notify("Пароль должен содержать от 8 до 128 символов");
-    return;
-  }
-
-  const button = $("login-button");
-  button.disabled = true;
-
-  try {
-    const response = await fetch(KOTOST_AUTH_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": SUPABASE_PUBLIC_KEY
-      },
-      body: JSON.stringify({
-        action: "login",
-        username,
-        password
-      })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok || !result.access_token || !result.refresh_token) {
-      throw new Error(result.error || "Не удалось войти в Kotost Account");
+    if (!phone) {
+      notify("Введи любой тестовый номер телефона");
+      return;
     }
 
-    localStorage.setItem("kotost_access_token", result.access_token);
-    localStorage.setItem("kotost_refresh_token", result.refresh_token);
-    localStorage.setItem("kotost_username", result.user?.username || username);
+    if (!code) {
+      notify("Введи любой тестовый код");
+      return;
+    }
 
-    await initialize();
-  } catch (error) {
-    console.error("Kotost Account login error:", error);
-    notify("Ошибка входа: " + error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
+    demoLoginButton.disabled = true;
+    demoLoginButton.textContent = "Входим...";
+
+    try {
+      const { data, error } = await db.auth.signInAnonymously({
+        options: {
+          data: {
+            mello_demo: true,
+            demo_phone: phone
+          }
+        }
+      });
+
+      if (error) throw error;
+      if (!data.session) throw new Error("Supabase не вернул сессию");
+
+      localStorage.setItem("mello_access_token", data.session.access_token);
+      localStorage.setItem("mello_refresh_token", data.session.refresh_token);
+      localStorage.setItem("mello_demo_phone", phone);
+
+      await initialize();
+    } catch (error) {
+      console.error(error);
+      notify("Не удалось выполнить тестовый вход: " + error.message +
+        ". Проверь, включён ли Anonymous Sign-Ins в Supabase.");
+    } finally {
+      demoLoginButton.disabled = false;
+      demoLoginButton.textContent = "Войти в Мелло";
+    }
+  });
+}
 
 initialize();
