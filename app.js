@@ -803,8 +803,8 @@ async function logout() {
 }
 
 // Вход по номеру телефона без SMS.
-// Номер преобразуется во внутренний email, а код используется
-// как пароль Supabase. Это не подтверждает владение номером.
+// Номер преобразуется во внутренний email, код используется как пароль.
+// Владение номером телефона таким способом не подтверждается.
 function phoneToInternalEmail(phone) {
   const digits = phone.replace(/\D/g, "");
 
@@ -816,7 +816,7 @@ function phoneToInternalEmail(phone) {
 
   return {
     digits,
-    email: `m${digits}@accounts.mello.invalid`,
+    email: `m${digits}@example.com`,
     username: `m${digits}`
   };
 }
@@ -850,13 +850,11 @@ if (demoLoginButton) {
       const account = phoneToInternalEmail(phone);
       const password = codeToPassword(code);
 
-      // Сначала пробуем войти в существующий аккаунт.
       let { data, error } = await db.auth.signInWithPassword({
         email: account.email,
         password
       });
 
-      // Если аккаунта ещё нет, создаём обычного пользователя Supabase.
       if (
         error &&
         /invalid login credentials|invalid credentials/i.test(error.message)
