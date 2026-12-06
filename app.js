@@ -1,7 +1,7 @@
 
 const SUPABASE_URL = "https://mrxxueoqdrqtbslrsbjw.supabase.co";
 const SUPABASE_PUBLIC_KEY = "sb_publishable_1ECYtGs_MCGe4IirZqjgEQ_1Zpdg76P";
-const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/mello-auth`;
+const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/swift-api`;
 
 const { createClient } = supabase;
 
