@@ -1,97 +1,157 @@
 
-const $ = id => document.getElementById(id);
+const SUPABASE_URL = "https://mrxxueoqdrqtbslrsbjw.supabase.co";
+const SUPABASE_PUBLIC_KEY = "sb_publishable_1ECYtGs_MCGe4IirZqjgEQ_1Zpdg76P";
+const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/mello-auth`;
 
-const STORAGE = {
-  user: "mello_user",
-  chats: "mello_chats",
-  contacts: "mello_contacts"
+const { createClient } = supabase;
+
+const db = createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false
+  }
+});
+
+const state = {
+  user: null,
+  profile: null,
+  chats: [],
+  contacts: [],
+  messages: [],
+  gifts: [],
+  currentChat: null,
+  currentFilter: "all",
+  recipientId: null
 };
 
-let user = JSON.parse(localStorage.getItem(STORAGE.user) || "null");
-let chats = JSON.parse(localStorage.getItem(STORAGE.chats) || "[]");
-let contacts = JSON.parse(localStorage.getItem(STORAGE.contacts) || "[]");
-let currentChat = null;
-let currentFilter = "all";
+const $ = id => document.getElementById(id);
 
-function save() {
-  localStorage.setItem(STORAGE.user, JSON.stringify(user));
-  localStorage.setItem(STORAGE.chats, JSON.stringify(chats));
-  localStorage.setItem(STORAGE.contacts, JSON.stringify(contacts));
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
 }
 
-function toast(message) {
-  $("toast").textContent = message;
-  $("toast").classList.add("show");
-  setTimeout(() => $("toast").classList.remove("show"), 2500);
+function showModal(html) {
+  $("modal-content").innerHTML = html;
+  $("modal").classList.remove("hidden");
 }
 
-function showApp() {
-  $("authScreen").hidden = true;
-  $("app").hidden = false;
-
-  $("settingsPhone").textContent = user.phone;
-  $("profileName").value = user.name || "";
-  $("profileUsername").value = user.username || "";
-  $("profileBio").value = user.bio || "";
-
-  updateAvatar();
-  renderChats();
-  renderContacts();
+function closeModal() {
+  $("modal").classList.add("hidden");
 }
 
-function showAuth() {
-  $("authScreen").hidden = false;
-  $("app").hidden = true;
-  $("phoneStep").hidden = false;
-  $("codeStep").hidden = true;
+document.addEventListener("click", event => {
+  if (event.target.matches("[data-close-modal]")) {
+    closeModal();
+  }
+});
+
+function getAccessToken() {
+  return localStorage.getItem("kotost_access_token");
 }
 
-$("sendCode").addEventListener("click", () => {
-  const phone = $("phone").value.trim();
+async function api(action, data = {}) {
+  const token = getAccessToken();
 
-  if (!phone) {
-    toast("Введите номер телефона");
+  const response = await fetch(EDGE_FUNCTION_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+      "apikey": SUPABASE_PUBLIC_KEY
+    },
+    body: JSON.stringify({ action, ...data })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || result.success === false) {
+    throw new Error(result.error || "Ошибка сервера");
+  }
+
+  return result;
+}
+
+async function initialize() {
+  const token = getAccessToken();
+
+  if (!token) {
+    $("login-screen").classList.remove("hidden");
+    $("main-screen").classList.add("hidden");
     return;
   }
 
-  sessionStorage.setItem("mello_pending_phone", phone);
+  try {
+    const refreshToken = localStorage.getItem("kotost_refresh_token");
 
-  $("phoneStep").hidden = true;
-  $("codeStep").hidden = false;
-  $("authTitle").textContent = "Почти готово!";
-  $("authDescription").textContent = "Введите любой код для входа";
-});
+    if (refreshToken) {
+      const { error } = await db.auth.setSession({
+        access_token: token,
+        refresh_token: refreshToken
+      });
 
-$("backButton").addEventListener("click", () => {
-  $("phoneStep").hidden = false;
-  $("codeStep").hidden = true;
-});
+      if (error) throw error;
+    }
 
-$("loginButton").addEventListener("click", () => {
-  const code = $("code").value.trim();
-  const phone = sessionStorage.getItem("mello_pending_phone");
+    const result = await api("profile_get");
 
-  if (!code) {
-    toast("Введите любой код");
-    return;
+    state.profile = result.profile;
+    state.user = result.profile.id;
+
+    $("login-screen").classList.add("hidden");
+    $("main-screen").classList.remove("hidden");
+
+    updateProfileUI();
+    await loadAll();
+  } catch (error) {
+    console.error(error);
+    notify("Не удалось загрузить аккаунт: " + error.message);
   }
+}
 
-  if (!user || user.phone !== phone) {
-    user = {
-      phone,
-      name: "",
-      username: "",
-      bio: "",
-      avatar: ""
-    };
+function notify(message) {
+  alert(message);
+}
+
+async function loadAll() {
+  await Promise.allSettled([
+    loadChats(),
+    loadContacts(),
+    loadGifts(),
+    loadReceivedGifts()
+  ]);
+
+  $("coin-balance").textContent = "999 🪙";
+}
+
+function updateProfileUI() {
+  const profile = state.profile;
+  if (!profile) return;
+
+  $("profile-display-name").value = profile.display_name || "";
+  $("profile-username").value = profile.username || "";
+  $("profile-bio").value = profile.bio || "";
+
+  const letter = (profile.display_name || profile.username || "М")[0];
+
+  $("profile-avatar").textContent = letter;
+  $("nav-avatar").textContent = letter;
+
+  if (profile.avatar_url) {
+    $("profile-avatar").innerHTML =
+      `<img src="${escapeHtml(profile.avatar_url)}" alt="">`;
+    $("nav-avatar").innerHTML =
+      `<img src="${escapeHtml(profile.avatar_url)}" alt="">`;
   }
+}
 
-  save();
-  sessionStorage.removeItem("mello_pending_phone");
-  showApp();
-});
-
-function switchPage(pageId) {
+// Навигация
+function openPage(pageId) {
   document.querySelectorAll(".page").forEach(page => {
     page.classList.remove("active");
   });
@@ -104,304 +164,640 @@ function switchPage(pageId) {
       button.dataset.page === pageId
     );
   });
+
+  $("main-screen").classList.remove("hidden");
 }
 
 document.querySelectorAll(".nav-button").forEach(button => {
   button.addEventListener("click", () => {
-    switchPage(button.dataset.page);
+    openPage(button.dataset.page);
   });
 });
 
-$("logoutButton").addEventListener("click", () => {
-  if (!confirm("Выйти из аккаунта?")) return;
+// Чаты
+async function loadChats() {
+  const { data: memberships, error } = await db
+    .from("mello_chat_members")
+    .select("chat_id")
+    .eq("user_id", state.user);
 
-  user = null;
-  localStorage.removeItem(STORAGE.user);
-  showAuth();
-});
+  if (error) throw error;
 
-function updateAvatar() {
-  const placeholder = createPlaceholder();
+  const ids = [...new Set((memberships || []).map(item => item.chat_id))];
 
-  $("profileAvatar").src = user.avatar || placeholder;
-  $("navAvatar").src = user.avatar || placeholder;
-}
-
-function createPlaceholder() {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">
-    <rect width="100%" height="100%" fill="#eee8fa"/>
-    <text x="50%" y="55%" text-anchor="middle" font-size="55"
-      fill="#7655c9">?</text>
-  </svg>`;
-
-  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-}
-
-$("avatarInput").addEventListener("change", event => {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  if (!file.type.startsWith("image/")) {
-    toast("Выберите изображение");
+  if (!ids.length) {
+    state.chats = [];
+    renderChats();
     return;
   }
 
+  const { data, error: chatsError } = await db
+    .from("mello_chats")
+    .select("*")
+    .in("id", ids)
+    .order("created_at", { ascending: false });
+
+  if (chatsError) throw chatsError;
+
+  state.chats = data || [];
+  renderChats();
+}
+
+function getChatTitle(chat) {
+  return chat.title || chat.name || (
+    chat.type === "channel" ? "Канал" :
+    chat.type === "group" ? "Группа" : "Личный чат"
+  );
+}
+
+function renderChats() {
+  const search = $("chat-search").value.toLowerCase();
+
+  const filtered = state.chats.filter(chat => {
+    const type = chat.type || "personal";
+
+    const matchesFilter =
+      state.currentFilter === "all" ||
+      type === state.currentFilter;
+
+    return matchesFilter &&
+      getChatTitle(chat).toLowerCase().includes(search);
+  });
+
+  if (!filtered.length) {
+    $("chat-list").innerHTML =
+      `<div class="empty-state">Пока нет чатов</div>`;
+    return;
+  }
+
+  $("chat-list").innerHTML = filtered.map(chat => `
+    <div class="list-item" data-chat-id="${escapeHtml(chat.id)}">
+      <div class="avatar">${escapeHtml(getChatTitle(chat)[0] || "М")}</div>
+      <div class="item-main">
+        <strong>${escapeHtml(getChatTitle(chat))}</strong>
+        <p>${escapeHtml(chat.type || "personal")}</p>
+      </div>
+    </div>
+  `).join("");
+
+  document.querySelectorAll("[data-chat-id]").forEach(item => {
+    item.addEventListener("click", () => {
+      openChat(item.dataset.chatId);
+    });
+  });
+}
+
+$("chat-search").addEventListener("input", renderChats);
+
+document.querySelectorAll(".filter").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".filter").forEach(item => {
+      item.classList.remove("active");
+    });
+
+    button.classList.add("active");
+    state.currentFilter = button.dataset.filter;
+    renderChats();
+  });
+});
+
+async function openChat(chatId) {
+  const chat = state.chats.find(item => item.id === chatId);
+  if (!chat) return;
+
+  state.currentChat = chat;
+
+  $("open-chat-title").textContent = getChatTitle(chat);
+  $("open-chat-subtitle").textContent = "";
+  $("chats-page").classList.remove("active");
+  $("chat-page").classList.add("active");
+
+  await loadMessages();
+}
+
+$("back-to-chats").addEventListener("click", () => {
+  $("chat-page").classList.remove("active");
+  $("chats-page").classList.add("active");
+});
+
+async function loadMessages() {
+  if (!state.currentChat) return;
+
+  const { data, error } = await db
+    .from("mello_messages")
+    .select("*")
+    .eq("chat_id", state.currentChat.id)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    notify("Не удалось загрузить сообщения: " + error.message);
+    return;
+  }
+
+  state.messages = data || [];
+  renderMessages();
+}
+
+function renderMessages() {
+  const list = $("message-list");
+
+  if (!state.messages.length) {
+    list.innerHTML = `<div class="empty-state">Начните переписку!</div>`;
+    return;
+  }
+
+  list.innerHTML = state.messages.map(message => {
+    const mine = message.sender_id === state.user;
+    const isGift = message.message_type === "gift";
+
+    if (isGift) {
+      const gift = state.gifts.find(item => item.id === message.gift_id);
+
+      return `
+        <div class="message gift-message ${mine ? "mine" : ""}">
+          🎁 <strong>${escapeHtml(gift?.name || "Подарок")}</strong>
+          <small>${mine ? "Вы отправили подарок" : "Вам отправили подарок"}</small>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="message ${mine ? "mine" : ""}">
+        ${escapeHtml(message.content || "")}
+        <small>${mine ? "Вы" : "Собеседник"}</small>
+      </div>
+    `;
+  }).join("");
+
+  list.scrollTop = list.scrollHeight;
+}
+
+async function sendMessage() {
+  const content = $("message-input").value.trim();
+
+  if (!content || !state.currentChat) return;
+
+  const { error } = await db
+    .from("mello_messages")
+    .insert({
+      chat_id: state.currentChat.id,
+      sender_id: state.user,
+      content,
+      message_type: "text"
+    });
+
+  if (error) {
+    notify("Не удалось отправить сообщение: " + error.message);
+    return;
+  }
+
+  $("message-input").value = "";
+  await loadMessages();
+}
+
+$("send-message-button").addEventListener("click", sendMessage);
+
+$("message-input").addEventListener("keydown", event => {
+  if (event.key === "Enter") sendMessage();
+});
+
+// Создание чата
+$("new-chat-button").addEventListener("click", () => {
+  showModal(`
+    <h2>Создать</h2>
+    <input id="new-chat-title" placeholder="Название">
+    <select id="new-chat-type">
+      <option value="personal">Личный чат</option>
+      <option value="group">Группа</option>
+      <option value="channel">Канал</option>
+    </select>
+    <input id="new-chat-recipient" placeholder="Логин участника">
+    <button id="create-chat-confirm" class="primary-button">
+      Создать
+    </button>
+  `);
+
+  $("create-chat-confirm").addEventListener("click", createChat);
+});
+
+async function createChat() {
+  const title = $("new-chat-title").value.trim();
+  const type = $("new-chat-type").value;
+  const username = $("new-chat-recipient").value.trim();
+
+  if (!username) {
+    notify("Укажи логин участника");
+    return;
+  }
+
+  const { data: recipient, error: profileError } = await db
+    .from("mello_profiles")
+    .select("id, username")
+    .eq("username", username.toLowerCase())
+    .maybeSingle();
+
+  if (profileError) {
+    notify(profileError.message);
+    return;
+  }
+
+  if (!recipient) {
+    notify("Пользователь не найден");
+    return;
+  }
+
+  if (recipient.id === state.user) {
+    notify("Нельзя создать чат с самим собой");
+    return;
+  }
+
+  const { data: chat, error } = await db
+    .from("mello_chats")
+    .insert({
+      title: title || null,
+      type,
+      created_by: state.user
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    notify("Ошибка создания чата: " + error.message);
+    return;
+  }
+
+  const { error: memberError } = await db
+    .from("mello_chat_members")
+    .insert([
+      { chat_id: chat.id, user_id: state.user, role: "owner" },
+      { chat_id: chat.id, user_id: recipient.id, role: "member" }
+    ]);
+
+  if (memberError) {
+    notify("Чат создан, но не удалось добавить участников: " + memberError.message);
+    return;
+  }
+
+  closeModal();
+  await loadChats();
+  openChat(chat.id);
+}
+
+// Контакты
+async function loadContacts() {
+  const { data, error } = await db
+    .from("mello_contacts")
+    .select("*")
+    .eq("user_id", state.user);
+
+  if (error) throw error;
+
+  state.contacts = data || [];
+  renderContacts();
+}
+
+async function renderContacts() {
+  if (!state.contacts.length) {
+    $("contact-list").innerHTML =
+      `<div class="empty-state">Контактов пока нет</div>`;
+    return;
+  }
+
+  const ids = state.contacts.map(contact => contact.contact_id);
+
+  const { data } = await db
+    .from("mello_profiles")
+    .select("id, username, display_name, avatar_url")
+    .in("id", ids);
+
+  const profiles = data || [];
+
+  $("contact-list").innerHTML = profiles.map(profile => `
+    <div class="list-item">
+      <div class="avatar">${escapeHtml((profile.display_name || profile.username)[0])}</div>
+      <div class="item-main">
+        <strong>${escapeHtml(profile.display_name || profile.username)}</strong>
+        <p>@${escapeHtml(profile.username)}</p>
+      </div>
+      <button class="secondary-button" data-remove-contact="${profile.id}">
+        Удалить
+      </button>
+    </div>
+  `).join("");
+
+  document.querySelectorAll("[data-remove-contact]").forEach(button => {
+    button.addEventListener("click", () => {
+      removeContact(button.dataset.removeContact);
+    });
+  });
+}
+
+$("add-contact-button").addEventListener("click", addContact);
+
+async function addContact() {
+  const username = $("contact-username").value.trim().toLowerCase();
+
+  if (!username) return;
+
+  const { data: profile, error } = await db
+    .from("mello_profiles")
+    .select("id")
+    .eq("username", username)
+    .maybeSingle();
+
+  if (error) {
+    notify(error.message);
+    return;
+  }
+
+  if (!profile) {
+    notify("Пользователь не найден");
+    return;
+  }
+
+  if (profile.id === state.user) {
+    notify("Нельзя добавить себя");
+    return;
+  }
+
+  const { error: insertError } = await db
+    .from("mello_contacts")
+    .insert({
+      user_id: state.user,
+      contact_id: profile.id
+    });
+
+  if (insertError) {
+    notify("Не удалось добавить контакт: " + insertError.message);
+    return;
+  }
+
+  $("contact-username").value = "";
+  await loadContacts();
+}
+
+async function removeContact(contactId) {
+  if (!confirm("Удалить контакт?")) return;
+
+  const { error } = await db
+    .from("mello_contacts")
+    .delete()
+    .eq("user_id", state.user)
+    .eq("contact_id", contactId);
+
+  if (error) {
+    notify(error.message);
+    return;
+  }
+
+  await loadContacts();
+}
+
+// Подарки
+const giftSvg = {
+  box: `<svg viewBox="0 0 100 100" fill="none"><rect x="17" y="39" width="66" height="48" rx="7" fill="#E9A44B"/><path d="M50 39V87M17 53H83" stroke="#FFF1C7" stroke-width="8"/><path d="M50 39C22 39 22 13 38 15C49 16 50 39 50 39ZM50 39C78 39 78 13 62 15C51 16 50 39 50 39Z" fill="#E96F86" stroke="#C84F69" stroke-width="3"/></svg>`,
+  rose: `<svg viewBox="0 0 100 100" fill="none"><path d="M51 43C45 60 49 76 37 88M51 56C65 53 71 62 78 59" stroke="#4C9C65" stroke-width="6" stroke-linecap="round"/><path d="M51 47C28 42 27 20 43 17C48 7 68 13 65 29C81 39 66 55 51 47Z" fill="#E85D79"/><path d="M50 45C42 37 44 26 54 23C63 28 62 38 50 45Z" fill="#B92F5B"/></svg>`,
+  star: `<svg viewBox="0 0 100 100"><path d="M50 7L61 36L92 38L68 58L76 89L50 72L24 89L32 58L8 38L39 36Z" fill="#FFD34E" stroke="#E4A92C" stroke-width="4"/></svg>`,
+  trophy: `<svg viewBox="0 0 100 100" fill="none"><path d="M31 17H69V40C69 56 60 65 50 65C40 65 31 56 31 40V17Z" fill="#F6C84B" stroke="#D69D26" stroke-width="4"/><path d="M31 26H16V36C16 49 25 52 38 52M69 26H84V36C84 49 75 52 62 52" stroke="#D69D26" stroke-width="6"/><path d="M50 65V82M34 88H66M39 82H61" stroke="#D69D26" stroke-width="6"/></svg>`,
+  cat: `<svg viewBox="0 0 100 100"><path d="M20 39L22 12L43 28H57L78 12L80 39C91 67 72 88 50 88C28 88 9 67 20 39Z" fill="#E8A6C6" stroke="#B96F9C" stroke-width="4"/><circle cx="37" cy="51" r="4" fill="#443044"/><circle cx="63" cy="51" r="4" fill="#443044"/><path d="M45 65Q50 71 55 65M50 61V66" stroke="#443044" stroke-width="3" stroke-linecap="round"/></svg>`,
+  crystal: `<svg viewBox="0 0 100 100"><path d="M50 7L78 29L70 75L50 93L30 75L22 29Z" fill="#8CDCF2" stroke="#4AADD0" stroke-width="4"/><path d="M22 29H78M50 7L42 29L50 93L59 29Z" fill="#D5F7FF" opacity=".7"/><path d="M22 29L50 7L78 29" stroke="#E8FCFF" stroke-width="4"/></svg>`
+};
+
+async function loadGifts() {
+  const result = await api("gifts_catalog");
+  state.gifts = result.gifts || [];
+  $("coin-balance").textContent = `${result.coins ?? 999} 🪙`;
+}
+
+function giftCard(gift, mode = "catalog") {
+  const svg = giftSvg[gift.icon_key] || giftSvg.box;
+
+  return `
+    <div class="gift-card">
+      <div class="gift-icon">${svg}</div>
+      <strong>${escapeHtml(gift.name)}</strong>
+      <small>${gift.price_coins} 🪙</small>
+      ${mode === "catalog"
+        ? `<button data-send-gift="${escapeHtml(gift.id)}">Выбрать</button>`
+        : `<small>${gift.is_hidden ? "Скрыт" : "В профиле"}</small>`}
+    </div>
+  `;
+}
+
+$("open-gifts-button").addEventListener("click", openGiftCatalog);
+$("settings-gifts-button").addEventListener("click", openGiftCatalog);
+
+async function openGiftCatalog() {
+  try {
+    await loadGifts();
+
+    showModal(`
+      <h2>Каталог подарков 🎁</h2>
+      <p>Твой баланс: <strong>999 🪙</strong></p>
+      <div class="gift-grid">
+        ${state.gifts.map(gift => giftCard(gift)).join("")}
+      </div>
+    `);
+
+    document.querySelectorAll("[data-send-gift]").forEach(button => {
+      button.addEventListener("click", () => {
+        chooseGift(button.dataset.sendGift);
+      });
+    });
+  } catch (error) {
+    notify("Не удалось загрузить подарки: " + error.message);
+  }
+}
+
+async function chooseGift(giftId) {
+  if (!state.currentChat) {
+    notify("Сначала открой чат");
+    return;
+  }
+
+  const { data: members, error } = await db
+    .from("mello_chat_members")
+    .select("user_id")
+    .eq("chat_id", state.currentChat.id);
+
+  if (error) {
+    notify(error.message);
+    return;
+  }
+
+  const otherIds = (members || [])
+    .map(member => member.user_id)
+    .filter(id => id !== state.user);
+
+  if (!otherIds.length) {
+    notify("В чате нет другого участника");
+    return;
+  }
+
+  const { data: profiles, error: profilesError } = await db
+    .from("mello_profiles")
+    .select("id, username, display_name")
+    .in("id", otherIds);
+
+  if (profilesError) {
+    notify(profilesError.message);
+    return;
+  }
+
+  closeModal();
+
+  showModal(`
+    <h2>Кому отправить подарок?</h2>
+    <div class="item-list">
+      ${(profiles || []).map(profile => `
+        <button class="list-item" data-gift-recipient="${profile.id}">
+          <div class="avatar">${escapeHtml((profile.display_name || profile.username)[0])}</div>
+          <div class="item-main">
+            <strong>${escapeHtml(profile.display_name || profile.username)}</strong>
+            <p>@${escapeHtml(profile.username)}</p>
+          </div>
+        </button>
+      `).join("")}
+    </div>
+  `);
+
+  document.querySelectorAll("[data-gift-recipient]").forEach(button => {
+    button.addEventListener("click", () => {
+      sendGift(giftId, button.dataset.giftRecipient);
+    });
+  });
+}
+
+async function sendGift(giftId, recipientId) {
+  if (!state.currentChat) return;
+
+  try {
+    const result = await api("gift_send", {
+      gift_id: giftId,
+      chat_id: state.currentChat.id,
+      recipient_id: recipientId
+    });
+
+    closeModal();
+    $("coin-balance").textContent = `${result.coins ?? 999} 🪙`;
+
+    await loadMessages();
+
+    notify("Подарок отправлен! 🎁");
+  } catch (error) {
+    notify("Не удалось отправить подарок: " + error.message);
+  }
+}
+
+async function loadReceivedGifts() {
+  const result = await api("gifts_received");
+  renderReceivedGifts(result.gifts || []);
+}
+
+function renderReceivedGifts(gifts) {
+  const visible = gifts.filter(item => !item.is_hidden);
+
+  if (!visible.length) {
+    $("profile-gifts").innerHTML =
+      `<div class="empty-state">Подарков пока нет</div>`;
+    return;
+  }
+
+  $("profile-gifts").innerHTML = visible.map(item => {
+    const gift = item.gift || {};
+    const svg = giftSvg[gift.icon_key] || giftSvg.box;
+
+    return `
+      <div class="gift-card">
+        <div class="gift-icon">${svg}</div>
+        <strong>${escapeHtml(gift.name || "Подарок")}</strong>
+        <small>Получен в Мелло</small>
+        <button data-hide-gift="${item.id}">Скрыть</button>
+      </div>
+    `;
+  }).join("");
+
+  document.querySelectorAll("[data-hide-gift]").forEach(button => {
+    button.addEventListener("click", () => {
+      hideGift(button.dataset.hideGift);
+    });
+  });
+}
+
+async function hideGift(giftRecordId) {
+  try {
+    await api("gift_hide", {
+      gift_record_id: giftRecordId
+    });
+
+    await loadReceivedGifts();
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+// Профиль
+$("save-profile-button").addEventListener("click", saveProfile);
+
+async function saveProfile() {
+  try {
+    const result = await api("profile_update", {
+      display_name: $("profile-display-name").value,
+      username: $("profile-username").value,
+      bio: $("profile-bio").value
+    });
+
+    state.profile = result.profile;
+    updateProfileUI();
+    notify("Профиль сохранён");
+  } catch (error) {
+    notify("Не удалось сохранить профиль: " + error.message);
+  }
+}
+
+$("avatar-input").addEventListener("change", event => {
+  const file = event.target.files[0];
+  if (!file) return;
+
   if (file.size > 2 * 1024 * 1024) {
-    toast("Изображение должно быть меньше 2 МБ");
+    notify("Максимальный размер аватара: 2 МБ");
     return;
   }
 
   const reader = new FileReader();
 
   reader.onload = () => {
-    user.avatar = reader.result;
-    save();
-    updateAvatar();
-    toast("Аватар обновлён");
+    const image = reader.result;
+    $("profile-avatar").innerHTML =
+      `<img src="${image}" alt="">`;
+    $("nav-avatar").innerHTML =
+      `<img src="${image}" alt="">`;
+
+    notify("Аватар показан в этом браузере. Для синхронизации между устройствами нужно подключить Supabase Storage.");
   };
 
   reader.readAsDataURL(file);
 });
 
-$("saveProfile").addEventListener("click", () => {
-  user.name = $("profileName").value.trim();
-  user.username = $("profileUsername").value.trim()
-    .replace(/^@/, "");
-  user.bio = $("profileBio").value.trim();
+// Выход
+$("logout-button").addEventListener("click", logout);
 
-  save();
-  toast("Профиль сохранён");
-});
+function logout() {
+  localStorage.removeItem("kotost_access_token");
+  localStorage.removeItem("kotost_refresh_token");
+  location.reload();
+}
 
-function renderChats() {
-  const query = $("chatSearch").value.toLowerCase();
+$("login-button").addEventListener("click", async () => {
+  const token = $("login-token").value.trim();
 
-  const filtered = chats.filter(chat => {
-    const matchesType =
-      currentFilter === "all" || chat.type === currentFilter;
-
-    const matchesSearch =
-      chat.name.toLowerCase().includes(query);
-
-    return matchesType && matchesSearch;
-  });
-
-  if (!filtered.length) {
-    $("chatList").innerHTML = `
-      <div class="empty-state">
-        <div class="empty-icon">💬</div>
-        <h2>Пока нет чатов</h2>
-        <p>Создай первую переписку</p>
-      </div>`;
+  if (!token) {
+    notify("Введи токен доступа");
     return;
   }
 
-  $("chatList").innerHTML = filtered.map(chat => `
-    <button class="chat-item" data-id="${chat.id}">
-      <span class="chat-avatar">${chat.type === "channel" ? "📢" :
-        chat.type === "group" ? "👥" : "👤"}</span>
-      <span class="chat-info">
-        <strong>${escapeHTML(chat.name)}</strong>
-        <small>${chat.type === "channel" ? "Канал" :
-          chat.type === "group" ? "Группа" : "Личный чат"}</small>
-      </span>
-    </button>
-  `).join("");
-
-  document.querySelectorAll(".chat-item").forEach(button => {
-    button.addEventListener("click", () => {
-      openChat(button.dataset.id);
-    });
-  });
-}
-
-function renderContacts() {
-  const query = $("contactSearch").value.toLowerCase();
-
-  const filtered = contacts.filter(contact =>
-    contact.name.toLowerCase().includes(query) ||
-    contact.phone.toLowerCase().includes(query)
-  );
-
-  if (!filtered.length) {
-    $("contactList").innerHTML = `
-      <div class="empty-state">
-        <div class="empty-icon">👥</div>
-        <h2>Контактов пока нет</h2>
-        <p>Добавь первый контакт</p>
-      </div>`;
-    return;
-  }
-
-  $("contactList").innerHTML = filtered.map(contact => `
-    <div class="contact-item">
-      <strong>${escapeHTML(contact.name)}</strong>
-      <small>${escapeHTML(contact.phone)}</small>
-    </div>
-  `).join("");
-}
-
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
-}
-
-document.querySelectorAll(".filter").forEach(button => {
-  button.addEventListener("click", () => {
-    currentFilter = button.dataset.filter;
-
-    document.querySelectorAll(".filter").forEach(item =>
-      item.classList.toggle("active", item === button)
-    );
-
-    renderChats();
-  });
+  localStorage.setItem("kotost_access_token", token);
+  location.reload();
 });
 
-$("chatSearch").addEventListener("input", renderChats);
-$("contactSearch").addEventListener("input", renderContacts);
-
-function openModal(title, html) {
-  $("modalTitle").textContent = title;
-  $("modalContent").innerHTML = html;
-  $("modal").hidden = false;
-}
-
-function closeModal() {
-  $("modal").hidden = true;
-}
-
-$("closeModal").addEventListener("click", closeModal);
-
-$("modal").addEventListener("click", event => {
-  if (event.target === $("modal")) closeModal();
-});
-
-$("newChatButton").addEventListener("click", () => {
-  openModal("Создать", `
-    <button class="primary-button" data-create="private">Личный чат</button>
-    <button class="secondary-button" data-create="group">Группу</button>
-    <button class="secondary-button" data-create="channel">Канал</button>
-  `);
-
-  $("modalContent").querySelectorAll("[data-create]").forEach(button => {
-    button.addEventListener("click", () => {
-      createChat(button.dataset.create);
-    });
-  });
-});
-
-function createChat(type) {
-  const labels = {
-    private: "личный чат",
-    group: "группу",
-    channel: "канал"
-  };
-
-  openModal("Название", `
-    <p class="muted">Введите название: ${labels[type]}</p>
-    <input id="newChatName" maxlength="50" placeholder="Название">
-    <button id="confirmCreate" class="primary-button">Создать</button>
-  `);
-
-  $("confirmCreate").addEventListener("click", () => {
-    const name = $("newChatName").value.trim();
-
-    if (!name) {
-      toast("Введите название");
-      return;
-    }
-
-    const chat = {
-      id: crypto.randomUUID(),
-      name,
-      type,
-      messages: []
-    };
-
-    chats.unshift(chat);
-    save();
-    closeModal();
-    renderChats();
-    toast("Создано");
-  });
-}
-
-$("addContactButton").addEventListener("click", () => {
-  openModal("Добавить контакт", `
-    <label for="contactNameInput">Имя</label>
-    <input id="contactNameInput" placeholder="Имя контакта">
-    <label for="contactPhoneInput">Номер телефона</label>
-    <input id="contactPhoneInput" placeholder="+7...">
-    <button id="confirmContact" class="primary-button">Добавить</button>
-  `);
-
-  $("confirmContact").addEventListener("click", () => {
-    const name = $("contactNameInput").value.trim();
-    const phone = $("contactPhoneInput").value.trim();
-
-    if (!name || !phone) {
-      toast("Заполните все поля");
-      return;
-    }
-
-    contacts.push({ name, phone });
-    save();
-    renderContacts();
-    closeModal();
-    toast("Контакт добавлен");
-  });
-});
-
-function openChat(id) {
-  currentChat = chats.find(chat => chat.id === id);
-  if (!currentChat) return;
-
-  $("roomTitle").textContent = currentChat.name;
-  renderMessages();
-  switchPage("chatRoomPage");
-}
-
-function renderMessages() {
-  $("messages").innerHTML = currentChat.messages.map(message => `
-    <div class="message">${escapeHTML(message.text)}</div>
-  `).join("");
-
-  $("messages").scrollTop = $("messages").scrollHeight;
-}
-
-$("messageForm").addEventListener("submit", event => {
-  event.preventDefault();
-
-  const text = $("messageInput").value.trim();
-  if (!text || !currentChat) return;
-
-  currentChat.messages.push({
-    text,
-    createdAt: Date.now()
-  });
-
-  save();
-  $("messageInput").value = "";
-  renderMessages();
-});
-
-$("backToChats").addEventListener("click", () => {
-  currentChat = null;
-  switchPage("chatsPage");
-});
-
-$("giftsButton").addEventListener("click", () => {
-  toast("Раздел подарков появится в следующем обновлении");
-});
-
-if (user) {
-  showApp();
-} else {
-  showAuth();
-}
+initialize();
