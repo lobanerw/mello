@@ -9,7 +9,7 @@ const db = createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: false
+    detectSessionInUrl: true
   }
 });
 
@@ -47,18 +47,22 @@ function closeModal() {
 }
 
 document.addEventListener("click", event => {
-  if (event.target.matches("[data-close-modal]")) closeModal();
+  if (event.target.matches("[data-close-modal]")) {
+    closeModal();
+  }
 });
 
-async function getAccessToken() {
-  const { data, error } = await db.auth.getSession();
-  if (error) throw error;
-  return data.session?.access_token || null;
-}
-
 async function api(action, data = {}) {
-  const token = await getAccessToken();
-  if (!token) throw new Error("Нет активной сессии. Войди в аккаунт заново.");
+  const { data: sessionData, error: sessionError } =
+    await db.auth.getSession();
+
+  if (sessionError) throw sessionError;
+
+  const token = sessionData.session?.access_token;
+
+  if (!token) {
+    throw new Error("Нет активной сессии. Войди в аккаунт заново.");
+  }
 
   const response = await fetch(EDGE_FUNCTION_URL, {
     method: "POST",
@@ -70,39 +74,35 @@ async function api(action, data = {}) {
     body: JSON.stringify({ action, ...data })
   });
 
-  let result;
-  try {
-    result = await response.json();
-  } catch {
-    throw new Error(`Сервер вернул некорректный ответ (${response.status})`);
-  }
+  const result = await response.json();
 
   if (!response.ok || result.success === false) {
-    throw new Error(result.error || `Ошибка сервера (${response.status})`);
+    throw new Error(result.error || "Ошибка сервера");
   }
 
   return result;
 }
 
 async function initialize() {
+  const { data, error } = await db.auth.getSession();
+
+  if (error) {
+    console.error(error);
+    notify("Не удалось проверить сессию: " + error.message);
+    return;
+  }
+
+  if (!data.session) {
+    $("login-screen").classList.remove("hidden");
+    $("main-screen").classList.add("hidden");
+    return;
+  }
+
   try {
-    const { data, error } = await db.auth.getSession();
-    if (error) throw error;
-
-    const session = data.session;
-    if (!session) {
-      state.user = null;
-      state.profile = null;
-      $("login-screen").classList.remove("hidden");
-      $("main-screen").classList.add("hidden");
-      return;
-    }
-
     const result = await api("profile_get");
-    if (!result.profile) throw new Error("Сервер не вернул профиль пользователя");
 
     state.profile = result.profile;
-    state.user = result.profile.id || session.user.id;
+    state.user = result.profile.id;
 
     $("login-screen").classList.add("hidden");
     $("main-screen").classList.remove("hidden");
@@ -112,8 +112,6 @@ async function initialize() {
   } catch (error) {
     console.error(error);
     notify("Не удалось загрузить аккаунт: " + error.message);
-    $("login-screen").classList.remove("hidden");
-    $("main-screen").classList.add("hidden");
   }
 }
 
@@ -162,14 +160,19 @@ function openPage(pageId) {
   $(pageId).classList.add("active");
 
   document.querySelectorAll(".nav-button").forEach(button => {
-    button.classList.toggle("active", button.dataset.page === pageId);
+    button.classList.toggle(
+      "active",
+      button.dataset.page === pageId
+    );
   });
 
   $("main-screen").classList.remove("hidden");
 }
 
 document.querySelectorAll(".nav-button").forEach(button => {
-  button.addEventListener("click", () => openPage(button.dataset.page));
+  button.addEventListener("click", () => {
+    openPage(button.dataset.page);
+  });
 });
 
 // Чаты
@@ -213,7 +216,9 @@ function renderChats() {
 
   const filtered = state.chats.filter(chat => {
     const type = chat.type || "personal";
-    const matchesFilter = state.currentFilter === "all" ||
+
+    const matchesFilter =
+      state.currentFilter === "all" ||
       type === state.currentFilter;
 
     return matchesFilter &&
@@ -237,7 +242,9 @@ function renderChats() {
   `).join("");
 
   document.querySelectorAll("[data-chat-id]").forEach(item => {
-    item.addEventListener("click", () => openChat(item.dataset.chatId));
+    item.addEventListener("click", () => {
+      openChat(item.dataset.chatId);
+    });
   });
 }
 
@@ -260,6 +267,7 @@ async function openChat(chatId) {
   if (!chat) return;
 
   state.currentChat = chat;
+
   $("open-chat-title").textContent = getChatTitle(chat);
   $("open-chat-subtitle").textContent = "";
   $("chats-page").classList.remove("active");
@@ -327,6 +335,7 @@ function renderMessages() {
 
 async function sendMessage() {
   const content = $("message-input").value.trim();
+
   if (!content || !state.currentChat) return;
 
   const { error } = await db
@@ -364,7 +373,9 @@ $("new-chat-button").addEventListener("click", () => {
       <option value="channel">Канал</option>
     </select>
     <input id="new-chat-recipient" placeholder="Логин участника">
-    <button id="create-chat-confirm" class="primary-button">Создать</button>
+    <button id="create-chat-confirm" class="primary-button">
+      Создать
+    </button>
   `);
 
   $("create-chat-confirm").addEventListener("click", createChat);
@@ -476,7 +487,9 @@ async function renderContacts() {
   `).join("");
 
   document.querySelectorAll("[data-remove-contact]").forEach(button => {
-    button.addEventListener("click", () => removeContact(button.dataset.removeContact));
+    button.addEventListener("click", () => {
+      removeContact(button.dataset.removeContact);
+    });
   });
 }
 
@@ -484,6 +497,7 @@ $("add-contact-button").addEventListener("click", addContact);
 
 async function addContact() {
   const username = $("contact-username").value.trim().toLowerCase();
+
   if (!username) return;
 
   const { data: profile, error } = await db
@@ -587,7 +601,9 @@ async function openGiftCatalog() {
     `);
 
     document.querySelectorAll("[data-send-gift]").forEach(button => {
-      button.addEventListener("click", () => chooseGift(button.dataset.sendGift));
+      button.addEventListener("click", () => {
+        chooseGift(button.dataset.sendGift);
+      });
     });
   } catch (error) {
     notify("Не удалось загрузить подарки: " + error.message);
@@ -667,6 +683,7 @@ async function sendGift(giftId, recipientId) {
     $("coin-balance").textContent = `${result.coins ?? 999} 🪙`;
 
     await loadMessages();
+
     notify("Подарок отправлен! 🎁");
   } catch (error) {
     notify("Не удалось отправить подарок: " + error.message);
@@ -702,13 +719,18 @@ function renderReceivedGifts(gifts) {
   }).join("");
 
   document.querySelectorAll("[data-hide-gift]").forEach(button => {
-    button.addEventListener("click", () => hideGift(button.dataset.hideGift));
+    button.addEventListener("click", () => {
+      hideGift(button.dataset.hideGift);
+    });
   });
 }
 
 async function hideGift(giftRecordId) {
   try {
-    await api("gift_hide", { gift_record_id: giftRecordId });
+    await api("gift_hide", {
+      gift_record_id: giftRecordId
+    });
+
     await loadReceivedGifts();
   } catch (error) {
     notify(error.message);
@@ -719,18 +741,11 @@ async function hideGift(giftRecordId) {
 $("save-profile-button").addEventListener("click", saveProfile);
 
 async function saveProfile() {
-  const profile = {
-    ...state.profile,
-    display_name: $("profile-display-name").value.trim(),
-    username: $("profile-username").value.trim(),
-    bio: $("profile-bio").value.trim()
-  };
-
   try {
     const result = await api("profile_update", {
-      display_name: profile.display_name,
-      username: profile.username,
-      bio: profile.bio
+      display_name: $("profile-display-name").value,
+      username: $("profile-username").value,
+      bio: $("profile-bio").value
     });
 
     state.profile = result.profile;
@@ -754,8 +769,10 @@ $("avatar-input").addEventListener("change", event => {
 
   reader.onload = () => {
     const image = reader.result;
-    $("profile-avatar").innerHTML = `<img src="${image}" alt="">`;
-    $("nav-avatar").innerHTML = `<img src="${image}" alt="">`;
+    $("profile-avatar").innerHTML =
+      `<img src="${image}" alt="">`;
+    $("nav-avatar").innerHTML =
+      `<img src="${image}" alt="">`;
 
     notify("Аватар показан в этом браузере. Для синхронизации между устройствами нужно подключить Supabase Storage.");
   };
@@ -767,94 +784,105 @@ $("avatar-input").addEventListener("change", event => {
 $("logout-button").addEventListener("click", logout);
 
 async function logout() {
-  try {
-    const { error } = await db.auth.signOut();
-    if (error) throw error;
-  } catch (error) {
+  const { error } = await db.auth.signOut();
+
+  if (error) {
     notify("Не удалось выйти: " + error.message);
     return;
   }
 
-  localStorage.removeItem("mello_access_token");
-  localStorage.removeItem("mello_refresh_token");
+  state.user = null;
+  state.profile = null;
+  state.chats = [];
+  state.contacts = [];
+  state.messages = [];
+  state.gifts = [];
+  state.currentChat = null;
+
   location.reload();
 }
 
-// Авторизация по номеру и коду через обычный Supabase Auth.
-// Никакого Anonymous Sign-In здесь нет.
+// Вход по номеру телефона без SMS.
+// Номер преобразуется во внутренний email, а код используется
+// как пароль Supabase. Это не подтверждает владение номером.
 function phoneToInternalEmail(phone) {
   const digits = phone.replace(/\D/g, "");
-  if (digits.length < 5) {
-    throw new Error("Введи номер телефона с кодом страны");
+
+  if (digits.length < 5 || digits.length > 15) {
+    throw new Error(
+      "Введи номер телефона с кодом страны (от 5 до 15 цифр)"
+    );
   }
-  return `m${digits}@accounts.mello.invalid`;
+
+  return {
+    digits,
+    email: `m${digits}@accounts.mello.invalid`,
+    username: `m${digits}`
+  };
 }
 
 function codeToPassword(code) {
+  if (!code) throw new Error("Введи код");
   return `Mello-Access-${code}`;
 }
 
-const loginButton = $("demo-login-button");
+const demoLoginButton = $("demo-login-button");
 
-if (loginButton) {
-  loginButton.addEventListener("click", async () => {
+if (demoLoginButton) {
+  demoLoginButton.addEventListener("click", async () => {
     const phone = $("login-phone").value.trim();
     const code = $("login-code").value.trim();
 
-    if (!phone || !code) {
-      notify("Введи номер телефона и код доступа");
+    if (!phone) {
+      notify("Введи номер телефона");
       return;
     }
 
-    let email;
-    try {
-      email = phoneToInternalEmail(phone);
-    } catch (error) {
-      notify(error.message);
+    if (!code) {
+      notify("Введи код");
       return;
     }
 
-    loginButton.disabled = true;
-    loginButton.textContent = "Входим...";
+    demoLoginButton.disabled = true;
+    demoLoginButton.textContent = "Входим...";
 
     try {
+      const account = phoneToInternalEmail(phone);
       const password = codeToPassword(code);
 
+      // Сначала пробуем войти в существующий аккаунт.
       let { data, error } = await db.auth.signInWithPassword({
-        email,
+        email: account.email,
         password
       });
 
-      if (error && /invalid login credentials|invalid credentials/i.test(error.message)) {
-        const signup = await db.auth.signUp({
-          email,
+      // Если аккаунта ещё нет, создаём обычного пользователя Supabase.
+      if (
+        error &&
+        /invalid login credentials|invalid credentials/i.test(error.message)
+      ) {
+        const signUpResult = await db.auth.signUp({
+          email: account.email,
           password,
           options: {
             data: {
+              username: account.username,
               mello_phone_login: true,
               phone_label: phone
             }
           }
         });
 
-        if (signup.error) {
-          if (/already registered|already been registered/i.test(signup.error.message)) {
-            throw new Error("Неверный код доступа для этого номера");
-          }
-          throw signup.error;
-        }
-
-        data = signup.data;
-
-        if (!data.session) {
-          throw new Error("Supabase не создал сессию. Отключи Confirm email в настройках Email-провайдера Supabase.");
-        }
-      } else if (error) {
-        throw error;
+        data = signUpResult.data;
+        error = signUpResult.error;
       }
 
+      if (error) throw error;
+
       if (!data?.session) {
-        throw new Error("Сессия не создана. Проверь настройки Email-провайдера Supabase.");
+        throw new Error(
+          "Supabase не вернул сессию. Проверь, что в настройках Auth отключено подтверждение Email (Confirm email)."
+        );
       }
 
       await initialize();
@@ -862,8 +890,8 @@ if (loginButton) {
       console.error(error);
       notify("Ошибка входа: " + error.message);
     } finally {
-      loginButton.disabled = false;
-      loginButton.textContent = "Войти в Мелло";
+      demoLoginButton.disabled = false;
+      demoLoginButton.textContent = "Войти в Мелло";
     }
   });
 }
