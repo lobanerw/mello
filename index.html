@@ -1,109 +1,316 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
   <title>Мелло</title>
+
   <link rel="stylesheet" href="style.css">
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
+
 <body>
+
+  <!-- Авторизация -->
   <section id="login-screen" class="login-screen">
     <div class="login-card">
+      <div class="login-logo">М</div>
+
       <h1>Мелло</h1>
-      <p>Вход в мессенджер</p>
-      <input id="login-phone" type="tel" placeholder="Номер телефона">
-      <input id="login-code" type="text" placeholder="Любой тестовый код">
-      <button id="demo-login-button" class="primary-button">Войти в Мелло</button>
-      <small>Демонстрационный вход без SMS</small>
+      <p>Твой мессенджер</p>
+
+      <label for="login-phone">Номер телефона</label>
+      <input
+        id="login-phone"
+        type="tel"
+        placeholder="+7 999 000-00-00"
+        autocomplete="tel"
+      >
+
+      <label for="login-code">Код доступа</label>
+      <input
+        id="login-code"
+        type="password"
+        placeholder="Придумай код доступа"
+        autocomplete="current-password"
+      >
+
+      <button
+        id="demo-login-button"
+        class="primary-button"
+        type="button"
+      >
+        Войти
+      </button>
+
+      <small>
+        При первом входе создаётся аккаунт.
+        SMS не отправляются.
+      </small>
     </div>
   </section>
 
+  <!-- Основное приложение -->
   <main id="main-screen" class="hidden">
+
     <header class="topbar">
-      <strong>Мелло</strong>
+      <strong class="brand">Мелло</strong>
       <span id="coin-balance">999 🪙</span>
     </header>
 
+    <!-- Чаты -->
     <section id="chats-page" class="page active">
+
       <div class="page-heading">
         <h2>Чаты</h2>
-        <button id="new-chat-button">＋ Создать</button>
+
+        <button id="new-chat-button" type="button">
+          ＋ Создать
+        </button>
       </div>
-      <input id="chat-search" placeholder="Поиск чатов">
+
+      <input
+        id="chat-search"
+        type="search"
+        placeholder="Поиск чатов"
+      >
+
       <div class="filters">
-        <button class="filter active" data-filter="all">Все</button>
-        <button class="filter" data-filter="personal">Личные</button>
-        <button class="filter" data-filter="group">Группы</button>
-        <button class="filter" data-filter="channel">Каналы</button>
+        <button class="filter active" data-filter="all">
+          Все
+        </button>
+
+        <button class="filter" data-filter="personal">
+          Личные
+        </button>
+
+        <button class="filter" data-filter="group">
+          Группы
+        </button>
+
+        <button class="filter" data-filter="channel">
+          Каналы
+        </button>
       </div>
+
       <div id="chat-list"></div>
+
     </section>
 
+    <!-- Открытый чат -->
     <section id="chat-page" class="page">
+
       <div class="chat-heading">
-        <button id="back-to-chats">←</button>
-        <div>
+
+        <button id="back-to-chats" type="button">
+          ←
+        </button>
+
+        <div class="chat-heading-info">
           <strong id="open-chat-title">Чат</strong>
           <small id="open-chat-subtitle"></small>
         </div>
-        <button id="open-gifts-button">🎁</button>
+
+        <button id="open-gifts-button" type="button">
+          🎁
+        </button>
+
       </div>
+
       <div id="message-list"></div>
+
       <div class="message-form">
-        <input id="message-input" placeholder="Сообщение...">
-        <button id="send-message-button">➤</button>
+        <input
+          id="message-input"
+          type="text"
+          placeholder="Сообщение..."
+          autocomplete="off"
+        >
+
+        <button
+          id="send-message-button"
+          type="button"
+        >
+          ➤
+        </button>
       </div>
+
     </section>
 
+    <!-- Контакты -->
     <section id="contacts-page" class="page">
+
       <h2>Контакты</h2>
+
       <div class="inline-form">
-        <input id="contact-username" placeholder="Логин пользователя">
-        <button id="add-contact-button">Добавить</button>
+        <input
+          id="contact-username"
+          type="text"
+          placeholder="Логин пользователя"
+        >
+
+        <button id="add-contact-button" type="button">
+          Добавить
+        </button>
       </div>
+
       <div id="contact-list"></div>
+
     </section>
 
+    <!-- Профиль -->
     <section id="profile-page" class="page">
+
       <h2>Профиль</h2>
+
       <label class="avatar-picker">
-        <div id="profile-avatar" class="avatar large">М</div>
+        <div id="profile-avatar" class="avatar large">
+          М
+        </div>
+
         <span>Изменить аватар</span>
-        <input id="avatar-input" type="file" accept="image/*" hidden>
+
+        <input
+          id="avatar-input"
+          type="file"
+          accept="image/*"
+          hidden
+        >
       </label>
-      <label>Имя</label>
-      <input id="profile-display-name" placeholder="Имя">
-      <label>Логин</label>
-      <input id="profile-username" placeholder="Логин">
-      <label>О себе</label>
-      <textarea id="profile-bio" placeholder="Расскажи о себе"></textarea>
-      <button id="save-profile-button" class="primary-button">Сохранить профиль</button>
+
+      <label for="profile-display-name">
+        Имя
+      </label>
+
+      <input
+        id="profile-display-name"
+        type="text"
+        placeholder="Имя"
+      >
+
+      <label for="profile-username">
+        Логин
+      </label>
+
+      <input
+        id="profile-username"
+        type="text"
+        placeholder="Логин"
+      >
+
+      <label for="profile-bio">
+        О себе
+      </label>
+
+      <textarea
+        id="profile-bio"
+        placeholder="Расскажи о себе"
+      ></textarea>
+
+      <button
+        id="save-profile-button"
+        class="primary-button"
+        type="button"
+      >
+        Сохранить профиль
+      </button>
+
       <h3>Подарки</h3>
+
       <div id="profile-gifts"></div>
+
     </section>
 
+    <!-- Настройки -->
     <section id="settings-page" class="page">
+
       <h2>Настройки</h2>
-      <button id="settings-gifts-button">🎁 Каталог подарков</button>
-      <button id="logout-button" class="danger-button">Выйти из аккаунта</button>
+
+      <button
+        id="settings-gifts-button"
+        type="button"
+      >
+        🎁 Каталог подарков
+      </button>
+
+      <button
+        id="logout-button"
+        class="danger-button"
+        type="button"
+      >
+        Выйти из аккаунта
+      </button>
+
     </section>
 
+    <!-- Нижняя навигация -->
     <nav class="bottom-nav">
-      <button class="nav-button active" data-page="chats-page">💬<span>Чаты</span></button>
-      <button class="nav-button" data-page="contacts-page">👥<span>Контакты</span></button>
-      <button class="nav-button" data-page="profile-page"><div id="nav-avatar" class="avatar">М</div><span>Профиль</span></button>
-      <button class="nav-button" data-page="settings-page">⚙️<span>Настройки</span></button>
+
+      <button
+        class="nav-button active"
+        data-page="chats-page"
+        type="button"
+      >
+        <span>💬</span>
+        <span>Чаты</span>
+      </button>
+
+      <button
+        class="nav-button"
+        data-page="contacts-page"
+        type="button"
+      >
+        <span>👥</span>
+        <span>Контакты</span>
+      </button>
+
+      <button
+        class="nav-button"
+        data-page="profile-page"
+        type="button"
+      >
+        <div id="nav-avatar" class="avatar">
+          М
+        </div>
+        <span>Профиль</span>
+      </button>
+
+      <button
+        class="nav-button"
+        data-page="settings-page"
+        type="button"
+      >
+        <span>⚙️</span>
+        <span>Настройки</span>
+      </button>
+
     </nav>
+
   </main>
 
+  <!-- Модальное окно -->
   <div id="modal" class="modal hidden">
+
     <div class="modal-panel">
-      <button class="modal-close" data-close-modal>✕</button>
+
+      <button
+        class="modal-close"
+        data-close-modal
+        type="button"
+      >
+        ✕
+      </button>
+
       <div id="modal-content"></div>
+
     </div>
+
   </div>
 
   <script src="app.js"></script>
+
 </body>
 </html>
